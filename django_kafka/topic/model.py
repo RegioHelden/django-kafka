@@ -1,5 +1,6 @@
 import contextlib
 from abc import ABC
+from collections.abc import Sequence
 from functools import cached_property
 
 from confluent_kafka.serialization import MessageField
@@ -16,11 +17,11 @@ class ModelTopicConsumer(TopicConsumer, ABC):
     model: type[Model] | None = None  # override get_model for dynamic model lookups
     exclude_fields: list[str] | None = None  # fields to ignore from message value
     deletion_key: str | None = "__deleted"  # value field that flags deletion
-    lookup_field: str | None = "pk"  # "pk" for the model pk, None for the whole key
+    lookup_fields: Sequence[str] | None = ("pk",)  # set as None for the whole key
 
     def __init__(self, **kwargs):
         # local override of class values
-        for field in ("deletion_key", "lookup_field"):
+        for field in ("deletion_key", "lookup_fields"):
             if field in kwargs:
                 setattr(self, field, kwargs.pop(field))
 
@@ -74,7 +75,7 @@ class ModelTopicConsumer(TopicConsumer, ABC):
             return True
 
         if self.deletion_key:
-            deleted = value.pop(self.deletion_key, None)
+            deleted = value.get(self.deletion_key)
             if isinstance(deleted, bool):
                 return deleted
             if isinstance(deleted, str):
@@ -82,34 +83,45 @@ class ModelTopicConsumer(TopicConsumer, ABC):
 
         return False
 
-    def get_lookup_field(self, model) -> str | None:
-        """returns the field identifying the model instance, None for the whole key"""
-        if self.lookup_field == "pk":
-            return model._meta.pk.name
-        return self.lookup_field
+    def get_lookup_fields(self, model) -> list[str] | None:
+        """returns the fields identifying the model instance, None for the whole key"""
+        if self.lookup_fields is not None:
+            return [
+                model._meta.pk.name if field == "pk" else field
+                for field in self.lookup_fields
+            ]
+        return None
 
     def get_lookup_kwargs(self, model, key, value) -> dict:
         """returns the lookup kwargs used for filtering the model instance"""
-        lookup_field = self.get_lookup_field(model)
-        if lookup_field is None:
+        lookup_fields = self.get_lookup_fields(model)
+        if lookup_fields is None:
             return key  # whole key has been indicated
 
-        # grab field from the value first so the key can be adjusted for partitioning
-        if value and lookup_field in value:
-            return {lookup_field: value[lookup_field]}
-        if key and lookup_field in key:
-            return {lookup_field: key[lookup_field]}
+        def __get_lookup_value(field, key, value):
+            # value first so the key can be adjusted for partitioning
+            if value and field in value:
+                return value[field]
+            if key and field in key:
+                return key[field]
 
-        raise DjangoKafkaError(f"lookup_field {lookup_field} missing from message")
+            raise DjangoKafkaError(f"lookup field {field} missing from message")
+
+        return {field: __get_lookup_value(field, key, value) for field in lookup_fields}
+
+    def get_deletion_lookup_kwargs(self, model, key, value) -> dict:
+        """hook to allow overriding lookup kwargs for deletions"""
+        return self.get_lookup_kwargs(model, key, value)
 
     def sync(self, model, key, value) -> tuple[Model, bool] | None:
-        lookup = self.get_lookup_kwargs(model, key, value)
 
         if self.is_deletion(model, key, value):
             with contextlib.suppress(ObjectDoesNotExist):
+                lookup = self.get_deletion_lookup_kwargs(model, key, value)
                 model.objects.get(**lookup).delete()
             return None
 
+        lookup = self.get_lookup_kwargs(model, key, value)
         transformed_value = self.transform(model, value)
         defaults = self.get_defaults(model, transformed_value)
         return model.objects.update_or_create(**lookup, defaults=defaults)

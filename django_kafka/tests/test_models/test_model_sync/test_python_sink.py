@@ -66,20 +66,20 @@ class PythonSinkMakeTopicTestCase(TestCase):
 
     def test_default_get_lookup_kwargs_uses_pk(self):
         topic = self._make_sync()().sink.make_topic()
-        self.assertEqual(topic.lookup_field, "pk")
+        self.assertEqual(topic.lookup_fields, ("pk",))
         result = topic.get_lookup_kwargs(SimpleModel, {"id": 1}, {})
         self.assertEqual(result, {"id": 1})
 
     def test_whole_key_lookup_passed_to_topic(self):
-        sink = PythonAvroSink(topic_kwargs={"lookup_field": None})
+        sink = PythonAvroSink(topic_kwargs={"lookup_fields": None})
         topic = self._make_sync(sink=sink)().sink.make_topic()
         result = topic.get_lookup_kwargs(SimpleModel, {"kafka_uuid": "abc"}, {})
         self.assertEqual(result, {"kafka_uuid": "abc"})
 
-    def test_lookup_field_passed_to_topic(self):
-        sink = PythonAvroSink(topic_kwargs={"lookup_field": "kafka_uuid"})
+    def test_lookup_fields_passed_to_topic(self):
+        sink = PythonAvroSink(topic_kwargs={"lookup_fields": ["kafka_uuid"]})
         topic = self._make_sync(sink=sink)().sink.make_topic()
-        self.assertEqual(topic.lookup_field, "kafka_uuid")
+        self.assertEqual(topic.lookup_fields, ["kafka_uuid"])
         result = topic.get_lookup_kwargs(
             SimpleModel,
             {"name": "partition"},
@@ -271,7 +271,7 @@ class PythonSinkMakeTopicTestCase(TestCase):
 
         self.assertEqual(kinds, ["RelationTransform", "StaticValueTransform"])
 
-    def test_lookup_rewrites_the_instance_lookup_field(self):
+    def test_lookup_rewrites_the_instance_lookup_fields(self):
         sync_cls = self._make_sync(
             model=ModelWithFK,
             consume_transforms=[
@@ -283,7 +283,7 @@ class PythonSinkMakeTopicTestCase(TestCase):
                     lookup="other_related__uuid",
                 ),
             ],
-            sink=PythonAvroSink(topic_kwargs={"lookup_field": "related_uuid"}),
+            sink=PythonAvroSink(topic_kwargs={"lookup_fields": ["related_uuid"]}),
         )
         topic = sync_cls().sink.make_topic()
 

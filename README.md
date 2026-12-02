@@ -177,8 +177,10 @@ A few notes:
 1. Instance deletions are detected automatically based on a null message value or the presence of a `__deleted` field
    (via `deletion_key`) in the value. If you need alternate delete behaviour, override `deletion_key` or `is_deletion`.
 2. If the model PK appears in the message value or key by default this will be used for lookup to update an existing 
-   instance. Set `lookup_field` to use an alternate key, a value of `None` indicates to use the entire message key. 
+   instance. Set `lookup_fields` to use alternate fields, a value of `None` indicates to use the entire message key. 
    If you need alternate lookup behaviour, override `get_lookup_kwargs`.
+3. Override `get_deletion_lookup_kwargs` to alter the lookup behaviour for deletions. By default, this returns the 
+   result of `get_lookup_kwargs`.
 
 ### `TopicReproducer`:
 

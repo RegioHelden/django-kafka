@@ -57,7 +57,7 @@ class ModelTopicConsumerTestCase(AbstractModelTestCase):
 
         self.assertEqual(lookup, {"id": 1})
 
-    def test_get_lookup_kwargs__raises_when_lookup_field_missing(self):
+    def test_get_lookup_kwargs__raises_when_lookup_fields_missing(self):
         """test an error is raised when the lookup field is not in the message"""
         topic_consumer = self._get_model_topic_consumer()
         with self.assertRaises(DjangoKafkaError):
@@ -67,10 +67,10 @@ class ModelTopicConsumerTestCase(AbstractModelTestCase):
                 {"name": "value"},
             )
 
-    def test_get_lookup_kwargs__whole_key_when_lookup_field_none(self):
-        """test the lookup kwargs is the whole key when lookup_field is None"""
+    def test_get_lookup_kwargs__whole_key_when_lookup_fields_none(self):
+        """test the lookup kwargs is the whole key when lookup_fields is None"""
         topic_consumer = self._get_model_topic_consumer()
-        topic_consumer.lookup_field = None
+        topic_consumer.lookup_fields = None
         lookup = topic_consumer.get_lookup_kwargs(
             self.model,
             {"name": "key", "name2": "key2"},
@@ -79,15 +79,15 @@ class ModelTopicConsumerTestCase(AbstractModelTestCase):
 
         self.assertEqual(lookup, {"name": "key", "name2": "key2"})
 
-    def test_lookup_field__defaults_to_pk(self):
+    def test_lookup_fields__defaults_to_pk(self):
         topic_consumer = self._get_model_topic_consumer()
-        self.assertEqual(topic_consumer.lookup_field, "pk")
-        self.assertEqual(topic_consumer.get_lookup_field(self.model), "id")
+        self.assertEqual(topic_consumer.lookup_fields, ("pk",))
+        self.assertEqual(topic_consumer.get_lookup_fields(self.model), ["id"])
 
-    def test_get_lookup_kwargs__lookup_field_in_value(self):
+    def test_get_lookup_kwargs__lookup_fields_in_value(self):
         """test a configured lookup field is used instead of the PK"""
         topic_consumer = self._get_model_topic_consumer()
-        topic_consumer.lookup_field = "uuid"
+        topic_consumer.lookup_fields = ["uuid"]
         lookup = topic_consumer.get_lookup_kwargs(
             self.model,
             {"location_id": 2},
@@ -96,10 +96,10 @@ class ModelTopicConsumerTestCase(AbstractModelTestCase):
 
         self.assertEqual(lookup, {"uuid": "abc"})
 
-    def test_get_lookup_kwargs__lookup_field_in_key(self):
+    def test_get_lookup_kwargs__lookup_fields_in_key(self):
         """test a configured lookup field is taken from the key"""
         topic_consumer = self._get_model_topic_consumer()
-        topic_consumer.lookup_field = "uuid"
+        topic_consumer.lookup_fields = ["uuid"]
         lookup = topic_consumer.get_lookup_kwargs(
             self.model,
             {"uuid": "abc", "location_id": 2},
@@ -107,6 +107,18 @@ class ModelTopicConsumerTestCase(AbstractModelTestCase):
         )
 
         self.assertEqual(lookup, {"uuid": "abc"})
+
+    def test_get_lookup_kwargs__multiple_lookup_fields(self):
+        """test each lookup field is taken from the value or else the key"""
+        topic_consumer = self._get_model_topic_consumer()
+        topic_consumer.lookup_fields = ["uuid", "location_id"]
+        lookup = topic_consumer.get_lookup_kwargs(
+            self.model,
+            {"uuid": "key-uuid", "location_id": 2},
+            {"uuid": "abc"},
+        )
+
+        self.assertEqual(lookup, {"uuid": "abc", "location_id": 2})
 
     def test_transform(self):
         """test custom transform methods are used during transformation"""
