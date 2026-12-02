@@ -1,3 +1,4 @@
+from collections.abc import Sequence
 from typing import TYPE_CHECKING, TypedDict
 
 from django.apps import apps
@@ -20,7 +21,7 @@ if TYPE_CHECKING:
 
 
 class PythonSinkTopicKwargs(TypedDict, total=False):
-    lookup_field: str | None
+    lookup_fields: Sequence[str] | None
     deletion_key: str | None
 
 
@@ -36,7 +37,7 @@ class PythonSink(Sink):
         Falls back to MODEL_SYNC_CONSUMER setting. Required — one of the
         two must be set, otherwise registration raises.
     topic_kwargs: overrides of `topic_consumer_class` values, e.g.
-        `{"lookup_field": "kafka_uuid"}`.
+        `{"lookup_fields": ["kafka_uuid"]}`.
     FK relations are auto-detected from the model's foreign keys and appended
     to `consume_transforms` as `RelationTransform`s, so they resolve after the
     declared steps. Declare a `RelationTransform` yourself to place it earlier,
