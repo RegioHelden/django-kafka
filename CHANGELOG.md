@@ -1,5 +1,24 @@
 # Changelog
 
+## [v5.3.0](https://github.com/RegioHelden/django-kafka/tree/v5.3.0) (2026-12-02)
+
+[Full Changelog](https://github.com/RegioHelden/django-kafka/compare/v5.2.0...v5.3.0)
+
+**Implemented enhancements:**
+
+- feat: replace lookup\_field with lookup\_fields and add get\_deletion\_lookup\_kwargs hook, refs \#409 [\#423](https://github.com/RegioHelden/django-kafka/pull/423) (@stefan-cardnell-rh)
+- feat: add TimeFromEpochMicrosTransform, refs https://github.com/Regio… [\#419](https://github.com/RegioHelden/django-kafka/pull/419) (@kseniyapotter)
+
+**Merged pull requests:**
+
+- Updates from modulesync [\#421](https://github.com/RegioHelden/django-kafka/pull/421) (@regiohelden-dev)
+- Update dependency django-temporalio to v5 [\#420](https://github.com/RegioHelden/django-kafka/pull/420) (@renovate[bot])
+- Update postgres Docker tag to v19 [\#417](https://github.com/RegioHelden/django-kafka/pull/417) (@renovate[bot])
+- Update dependency Faker to v40.63.0 [\#416](https://github.com/RegioHelden/django-kafka/pull/416) (@renovate[bot])
+- Update astral-sh/setup-uv action to v10.4.0 [\#415](https://github.com/RegioHelden/django-kafka/pull/415) (@renovate[bot])
+- Update dependency confluent-kafka to v2.16.2 [\#414](https://github.com/RegioHelden/django-kafka/pull/414) (@renovate[bot])
+- Update dependency ruff to v0.17.6 [\#408](https://github.com/RegioHelden/django-kafka/pull/408) (@renovate[bot])
+
 ## [v5.2.0](https://github.com/RegioHelden/django-kafka/tree/v5.2.0) (2026-11-23)
 
 [Full Changelog](https://github.com/RegioHelden/django-kafka/compare/v5.1.2...v5.2.0)
