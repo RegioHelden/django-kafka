@@ -4,7 +4,7 @@ from contextlib import suppress
 from typing import ClassVar
 from unittest.mock import MagicMock, Mock, call, patch
 
-from confluent_kafka import TopicPartition
+from confluent_kafka import KafkaError, TopicPartition
 from django.test import TestCase, override_settings
 from django.utils import timezone
 
@@ -186,6 +186,29 @@ class ConsumerTestCase(TestCase):
         # Topic.consume is not called
         consumer.topics[msg.topic()].consume.assert_not_called()
         # Consumer.commit_offset is not called
+        mock_commit_offset.assert_not_called()
+
+    @patch("django_kafka.consumer.Consumer.commit_offset")
+    @patch("django_kafka.consumer.consumer.ConfluentConsumer")
+    def test_process_message__error_event_without_topic(
+        self,
+        mock_consumer_client,
+        mock_commit_offset,
+    ):
+        class SomeConsumer(Consumer):
+            topics = Topics()
+
+        msg = message_mock(
+            topic=None,
+            partition=None,
+            error=KafkaError(KafkaError._MAX_POLL_EXCEEDED),
+        )
+
+        with self.assertLogs("django_kafka.consumer.consumer", level="ERROR") as logs:
+            SomeConsumer().process_message(msg)
+
+        self.assertIn("_MAX_POLL_EXCEEDED", logs.output[0])
+        self.assertNotIn("topic=", logs.output[0])
         mock_commit_offset.assert_not_called()
 
     @patch("django_kafka.consumer.Consumer.handle_exception", return_value=True)

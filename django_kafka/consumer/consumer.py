@@ -212,20 +212,30 @@ class Consumer:
         msg: cimpl.Message | None = None,
         exc_info: bool | Exception = False,
     ):
-        error = f"'{self.__class__.__module__}.{self.__class__.__name__} failed'"
+        # message values go into args so Sentry groups by the template
+        template = "'%s.%s failed'"
+        args = [self.__class__.__module__, self.__class__.__name__]
         if msg:
-            topic = self.get_topic(msg)
-            topic_cls = topic.__class__
-            error = (
-                f"{error} on '{topic_cls.__module__}.{topic_cls.__name__}' "
-                f"(topic={msg.topic()} partition={msg.partition()} "
-                f"offset={msg.offset()})"
-            )
+            # poll() also returns error events as messages; consumer-wide ones
+            # (e.g. max poll interval exceeded) have no topic
+            if msg.topic() is not None:
+                topic_cls = self.get_topic(msg).__class__
+                template += " on '%s.%s' (topic=%s partition=%s offset=%s)"
+                args.extend(
+                    [
+                        topic_cls.__module__,
+                        topic_cls.__name__,
+                        msg.topic(),
+                        msg.partition(),
+                        msg.offset(),
+                    ],
+                )
 
             if msg_error := msg.error():
-                error = f"{error}\nMessage error: '{msg_error}'"
+                template += "\nMessage error: '%s'"
+                args.append(msg_error)
 
-        logger.error(error, exc_info=exc_info)
+        logger.error(template, *args, exc_info=exc_info)
 
     def consume(self, msg) -> bool:
         """
