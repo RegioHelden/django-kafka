@@ -134,8 +134,8 @@ DJANGO_KAFKA = {
 }
 ```
 
-**Note:** take [django_kafka.topic.AvroTopic](./django_kafka/topic.py) as an example if you want to implement a custom
-Topic with your schema.
+For an example of a custom topic that uses a schema, see
+[`django_kafka.topic.avro.AvroTopic`](./django_kafka/topic/avro.py).
 
 ## Specialized Topics:
 
