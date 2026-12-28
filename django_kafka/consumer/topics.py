@@ -1,4 +1,5 @@
 from django_kafka.exceptions import TopicNotRegisteredError
+from django_kafka.retry.settings import RetrySettings
 from django_kafka.topic import TopicConsumer
 
 
@@ -40,11 +41,30 @@ class Topics:
 
         return self._match[topic_name]
 
-    def get_retryable(self, blocking=False) -> list["TopicConsumer"]:
+    def get_retry_settings(
+        self,
+        topic: TopicConsumer,
+        consumer=None,
+    ) -> RetrySettings | None:
+        default = getattr(consumer or self._owner, "retry_settings", None)
+        # ModelSync adds topics after retry consumers have been registered.
+        if default is None or topic not in self._topic_consumers:
+            return topic.retry_settings
+        # Preserve explicit overrides, including None, even on a base class.
+        if "retry_settings" not in vars(topic):
+            for cls in type(topic).__mro__:
+                if cls is TopicConsumer:
+                    return default
+                if "retry_settings" in vars(cls):
+                    break
+        return topic.retry_settings
+
+    def get_retryable(self, blocking=False, *, consumer=None) -> list["TopicConsumer"]:
         return [
             topic
             for topic in self._topic_consumers
-            if topic.retry_settings and topic.retry_settings.blocking == blocking
+            if (retry := self.get_retry_settings(topic, consumer))
+            and retry.blocking == blocking
         ]
 
     @property

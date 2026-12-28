@@ -41,6 +41,7 @@ class Consumer:
 
     topics: Topics
     config: dict
+    retry_settings: RetrySettings | None = None
 
     polling_freq = settings.POLLING_FREQUENCY
     default_logger = logger
@@ -176,7 +177,7 @@ class Consumer:
         :return tuple: The first element indicates if the message was retried and the
         second indicates if the retry was blocking.
         """
-        retry_settings = self.get_topic(msg).retry_settings
+        retry_settings = self.topics.get_retry_settings(self.get_topic(msg), type(self))
         if not retry_settings:
             return False, False
         if retry_settings.blocking:

@@ -16,10 +16,16 @@ if TYPE_CHECKING:
 
 
 class RetryTopics(Topics):
-    def __init__(self, group_id: str, *topic_consumers: "TopicConsumer"):
+    def __init__(self, group_id: str, *topic_consumers: "TopicConsumer", consumer=None):
         super().__init__(
             *(
-                RetryTopicConsumer(group_id=group_id, topic_consumer=t)
+                RetryTopicConsumer(
+                    group_id=group_id,
+                    topic_consumer=t,
+                    retry_settings=consumer.topics.get_retry_settings(t, consumer)
+                    if consumer
+                    else t.retry_settings,
+                )
                 for t in topic_consumers
             ),
         )
@@ -31,7 +37,10 @@ class RetryConsumer(Consumer):
     @classmethod
     def build(cls, consumer_cls: type["Consumer"]) -> type["RetryConsumer"] | None:
         """Generates RetryConsumer subclass linked to consumer class retryable topics"""
-        retryable_topics = consumer_cls.topics.get_retryable(blocking=False)
+        retryable_topics = consumer_cls.topics.get_retryable(
+            blocking=False,
+            consumer=consumer_cls,
+        )
         if not retryable_topics:
             return None
 
@@ -41,7 +50,11 @@ class RetryConsumer(Consumer):
             f"{consumer_cls.__name__}Retry",
             (cls, consumer_cls),
             {
-                "topics": RetryTopics(group_id, *retryable_topics),
+                "topics": RetryTopics(
+                    group_id,
+                    *retryable_topics,
+                    consumer=consumer_cls,
+                ),
                 "config": {
                     **getattr(cls, "config", {}),
                     "group.id": f"{group_id}.retry",
