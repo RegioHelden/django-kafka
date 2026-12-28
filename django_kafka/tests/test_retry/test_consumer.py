@@ -120,6 +120,101 @@ class RetryConsumerTestCase(SimpleTestCase):
 
         self.assertIsNone(RetryConsumer.build(TestConsumer))
 
+    @patch("django_kafka.consumer.consumer.ConfluentConsumer")
+    def test_consumer_overrides_global_without_changing_shared_topic(self, _client):
+        shared = self._get_topic_consumer()
+        global_retry = RetrySettings(max_retries=1, delay=5, blocking=False)
+
+        class BlockingConsumer(Consumer):
+            topics = Topics(shared)
+            config: ClassVar = {"group.id": "blocking"}
+            retry_settings = RetrySettings(max_retries=3, delay=10)
+
+        class DefaultConsumer(Consumer):
+            topics = Topics(shared)
+            config: ClassVar = {"group.id": "default"}
+
+        msg = message_mock(topic=shared.name)
+        exc = ValueError()
+        with patch.object(TopicConsumer, "retry_settings", global_retry):
+            consumer = BlockingConsumer()
+            consumer.blocking_retry = Mock(return_value=True)
+            consumer.non_blocking_retry = Mock(return_value=True)
+            self.assertEqual(consumer.retry_msg(msg, exc), (True, True))
+            consumer.non_blocking_retry.assert_not_called()
+            consumer.blocking_retry.assert_called_once_with(
+                BlockingConsumer.retry_settings,
+                msg,
+                exc,
+            )
+            self.assertIsNone(RetryConsumer.build(BlockingConsumer))
+            self.assertIsNotNone(RetryConsumer.build(DefaultConsumer))
+            self.assertIs(shared.retry_settings, global_retry)
+
+    @patch("django_kafka.consumer.consumer.ConfluentConsumer")
+    def test_non_blocking_consumer_default_and_topic_override(self, _client):
+        shared = self._get_topic_consumer()
+
+        @RetrySettings(max_retries=1, delay=5)
+        class BlockingTopic(TopicConsumer):
+            name = "blocking"
+
+        class MixedConsumer(Consumer):
+            topics = Topics(shared, BlockingTopic())
+            config: ClassVar = {"group.id": "mixed"}
+            retry_settings = RetrySettings(max_retries=3, delay=10, blocking=False)
+
+        consumer = MixedConsumer()
+        consumer.blocking_retry = Mock(return_value=True)
+        consumer.non_blocking_retry = Mock(return_value=True)
+        exc = ValueError()
+        msg = message_mock(topic=shared.name)
+        self.assertEqual(consumer.retry_msg(msg, exc), (True, False))
+        consumer.non_blocking_retry.assert_called_once_with(
+            MixedConsumer.retry_settings,
+            msg,
+            exc,
+        )
+        blocking_msg = message_mock(topic=BlockingTopic.name)
+        self.assertEqual(consumer.retry_msg(blocking_msg, exc), (True, True))
+        consumer.blocking_retry.assert_called_once_with(
+            BlockingTopic.retry_settings,
+            blocking_msg,
+            exc,
+        )
+
+        retry_cls = RetryConsumer.build(MixedConsumer)
+        [retry_topic] = retry_cls.topics
+        self.assertIs(retry_topic.topic_consumer, shared)
+        producer = retry_topic.get_producer_for(
+            message_mock(topic="mixed.normal_topic.retry.1"),
+        )
+        self.assertIs(producer.settings, MixedConsumer.retry_settings)
+        self.assertIsNone(shared.retry_settings)
+
+    @patch("django_kafka.consumer.consumer.ConfluentConsumer")
+    def test_consumer_default_skips_disabled_and_auto_registered_topics(self, _client):
+        class DisabledTopic(TopicConsumer):
+            name = "disabled"
+            retry_settings = None
+
+        class TestConsumer(Consumer):
+            topics = Topics(DisabledTopic())
+            retry_settings = RetrySettings(max_retries=3, delay=10, blocking=False)
+
+        self.assertIsNone(RetryConsumer.build(TestConsumer))
+        consumer = TestConsumer()
+        with patch(
+            "django_kafka.models.model_sync.registry.model_sync_registry"
+            ".get_topics_for_consumer_class",
+            return_value=[self._get_topic_consumer()],
+        ):
+            for name in ("disabled", "normal_topic"):
+                self.assertEqual(
+                    consumer.retry_msg(message_mock(topic=name), ValueError()),
+                    (False, False),
+                )
+
     def test_retry_msg(self):
         mock_retry_topic_consumer = Mock()
         mock_get_producer_for = mock_retry_topic_consumer.get_producer_for

@@ -84,14 +84,21 @@ class RetryTopicConsumer(TopicConsumer):
     key_deserializer = NoOpSerializer
     value_deserializer = NoOpSerializer
 
-    def __init__(self, group_id: str, topic_consumer: TopicConsumer):
-        retry_settings = topic_consumer.retry_settings
+    def __init__(
+        self,
+        group_id: str,
+        topic_consumer: TopicConsumer,
+        retry_settings: "RetrySettings | None" = None,
+    ):
+        if retry_settings is None:
+            retry_settings = topic_consumer.retry_settings
         if not retry_settings or retry_settings.blocking:
             raise DjangoKafkaError(
                 f"TopicConsumer {topic_consumer} is not marked for non-blocking retry",
             )
         self.group_id = group_id
         self.topic_consumer = topic_consumer
+        self.retry_settings = retry_settings
         super().__init__()
 
     @property
@@ -110,7 +117,7 @@ class RetryTopicConsumer(TopicConsumer):
 
     def get_producer_for(self, msg: "cimpl.Message") -> RetryTopicProducer:
         return RetryTopicProducer(
-            retry_settings=self.topic_consumer.retry_settings,
+            retry_settings=self.retry_settings,
             group_id=self.group_id,
             msg=msg,
         )

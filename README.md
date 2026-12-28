@@ -272,8 +272,25 @@ class RetryableTopic(Topic):
     ...
 ```
 
-You can also configure retry behaviour globally for all topics with the `RETRY_SETTINGS` configuration
-(see [settings](#settings)).
+Set `retry_settings` on a consumer to give the topics declared in `Topics(...)` a common retry policy.
+
+```python
+from django_kafka import kafka
+from django_kafka.consumer import Consumer, Topics
+from django_kafka.retry.settings import RetrySettings
+
+
+@kafka.consumers()
+class MyConsumer(Consumer):
+    topics = Topics(MyTopic1(), MyTopic2())
+    config = {"group.id": "my-consumer"}
+    retry_settings = RetrySettings(max_retries=3, delay=10)
+```
+
+An explicit topic policy such as `@kafka.retry(...)` takes precedence over the consumer's policy.
+Topics without either use the global [`RETRY_SETTINGS`](#retry_settings) configuration.
+Each policy replaces the entire default, so consumers sharing a topic can use different settings.
+Topics added automatically by ModelSync keep their existing retry behaviour.
 
 Retries can be either blocking or non-blocking, controlled by the `blocking` boolean parameter. By default, all retries
 are blocking.
