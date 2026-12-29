@@ -1,7 +1,7 @@
 from unittest.mock import patch
 
 from django_kafka.connect.models import KafkaConnectSkipModel
-from django_kafka.producer import suppress
+from django_kafka.producer import suppress, unsuppress
 from django_kafka.tests.models import AbstractModelTestCase
 
 
@@ -201,3 +201,84 @@ class KafkaConnectSkipModelTestCase(AbstractModelTestCase):
             self.model.objects.bulk_create([instance])
 
         self.assertTrue(instance.kafka_skip)
+
+    def test_save_with_topic_suppression(self):
+        instance = self.model()
+        with patch.object(self.model, "kafka_skip_topic", "orders", create=True):
+            with suppress(["customers"]):
+                instance.save()
+                self.assertFalse(instance.kafka_skip)
+
+            with suppress(["orders"]):
+                instance.save()
+                self.assertTrue(self.model.objects.get(pk=instance.pk).kafka_skip)
+
+            instance.save()
+            self.assertFalse(self.model.objects.get(pk=instance.pk).kafka_skip)
+
+    def test_no_topic_configured(self):
+        with suppress(["orders"]):
+            instance = self.model.objects.create()
+            self.assertFalse(instance.kafka_skip)
+
+    def test_delete_with_topic_suppression(self):
+        instance = self.model.objects.create()
+        with (
+            patch.object(self.model, "kafka_skip_topic", "orders", create=True),
+            suppress(["orders"]),
+        ):
+            instance.delete()
+        self.assertTrue(instance.kafka_skip)
+
+    def test_queryset_bulk_create_with_topic_suppression(self):
+        with (
+            patch.object(self.model, "kafka_skip_topic", "orders", create=True),
+            suppress(["orders"]),
+        ):
+            self.model.objects.bulk_create(self.model() for _ in range(2))
+
+        self.assertEqual(self.model.objects.filter(kafka_skip=True).count(), 2)
+
+    def test_queryset_update_with_topic_suppression(self):
+        instance = self.model.objects.create()
+        with patch.object(self.model, "kafka_skip_topic", "orders", create=True):
+            with suppress(["orders"]):
+                self.model.objects.update(kafka_skip=False)
+                instance.refresh_from_db()
+                self.assertTrue(instance.kafka_skip)
+
+            with suppress(["customers"]):
+                self.model.objects.update(kafka_skip=False)
+                instance.refresh_from_db()
+                self.assertFalse(instance.kafka_skip)
+
+    @patch("django.db.models.QuerySet.filter")
+    def test_queryset_delete_with_topic_suppression(self, mock_filter):
+        with (
+            patch.object(self.model, "kafka_skip_topic", "orders", create=True),
+            suppress(["orders"]),
+        ):
+            self.model.objects.delete()
+
+        mock_filter.assert_called_once_with(kafka_skip=False)
+        mock_filter.return_value.update.assert_called_once_with(kafka_skip=True)
+
+    def test_save_after_suppressed_bulk_create(self):
+        instance = self.model()
+        with (
+            patch.object(self.model, "kafka_skip_topic", "orders", create=True),
+            suppress(["orders"]),
+        ):
+            self.model.objects.bulk_create([instance])
+
+        instance.save()
+        self.assertFalse(self.model.objects.get(pk=instance.pk).kafka_skip)
+
+    def test_topic_suppression_can_be_temporarily_disabled(self):
+        with (
+            patch.object(self.model, "kafka_skip_topic", "orders", create=True),
+            suppress(["orders"]),
+        ):
+            with unsuppress():
+                self.assertFalse(self.model.objects.create().kafka_skip)
+            self.assertTrue(self.model.objects.create().kafka_skip)

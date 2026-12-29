@@ -1,19 +1,33 @@
+from typing import ClassVar
+
 from django.db import models
 from django.utils.translation import gettext_lazy as _
 
 from django_kafka.producer import Suppression
 
 
+def _suppression_active(model: type[models.Model]) -> bool:
+    return Suppression.active(getattr(model, "kafka_skip_topic", None))
+
+
 class KafkaConnectSkipQueryset(models.QuerySet):
     def bulk_create(self, objs, *args, **kwargs):
-        if Suppression.active():
-            for obj in objs:
-                obj.kafka_skip = True
+        if not _suppression_active(self.model):
+            return super().bulk_create(objs, *args, **kwargs)
 
-        return super().bulk_create(objs, *args, **kwargs)
+        # Django accepts generators. Keep the objects for the insert too.
+        objs = list(objs)
+        for obj in objs:
+            obj.kafka_skip = True
+
+        created = super().bulk_create(objs, *args, **kwargs)
+        for obj in created:
+            # Like save(), do not carry suppression over to a later write.
+            obj._reset_kafka_skip = True
+        return created
 
     def update(self, **kwargs) -> int:
-        if Suppression.active():
+        if _suppression_active(self.model):
             kwargs["kafka_skip"] = True
         else:
             kwargs.setdefault("kafka_skip", False)
@@ -21,7 +35,7 @@ class KafkaConnectSkipQueryset(models.QuerySet):
         return super().update(**kwargs)
 
     def delete(self, kafka_skip: bool | None = None):
-        if Suppression.active():
+        if _suppression_active(self.model):
             self.filter(kafka_skip=False).update(kafka_skip=True)
         elif kafka_skip is None:
             self.filter(kafka_skip=True).update(kafka_skip=False)
@@ -45,6 +59,9 @@ class KafkaConnectSkipModel(models.Model):
     This flag can help overcome infinite event loops during bidirectional data sync when
     using Kafka. See README.md for more information.
     """
+
+    # Set this on a single-topic model to opt into topic-level suppression.
+    kafka_skip_topic: ClassVar[str | None] = None
 
     kafka_skip = models.BooleanField(
         _("Kafka skip"),
@@ -77,8 +94,7 @@ class KafkaConnectSkipModel(models.Model):
         using=None,
         update_fields=None,
     ):
-        if Suppression.active():
-            # Global producer suppression is enabled. Set True.
+        if _suppression_active(type(self)):
             self.kafka_skip = True
         elif self._reset_kafka_skip:
             # kafka_skip was not manually set. Set False.
@@ -99,8 +115,7 @@ class KafkaConnectSkipModel(models.Model):
     def delete(self, *args, **kwargs):
         if self.pk is not None:
             # kafka_skip must be correctly set in the DB before performing delete.
-            if Suppression.active():
-                # Global producer suppression is enabled. Set True.
+            if _suppression_active(type(self)):
                 self.kafka_skip = True
             elif self._reset_kafka_skip:
                 # kafka_skip was not manually set. Set False.

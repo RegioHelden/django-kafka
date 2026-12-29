@@ -959,6 +959,16 @@ Adds the `kafka_skip` boolean field, defaulting to `False`. This model also auto
 when saving or deleting instances (if not explicitly set), and automatically sets it to `True` if global producer
 suppression is active with `producer.suppress(None)`.
 
+For a model with one source topic, set `kafka_skip_topic` to the name the source connector publishes to.
+For example, setting `kafka_skip_topic = "accounts.users"` on `User` makes
+`with producer.suppress(["accounts.users"]):` set `kafka_skip=True` for saves, deletes and
+`KafkaConnectSkipQueryset` operations in that block. Suppressing other topics has no effect.
+If using `bulk_create(update_conflicts=True, ...)`, include `kafka_skip` in `update_fields`
+so that the database also writes the flag on a conflict.
+
+Leave `kafka_skip_topic` unset for global suppression only. In particular, a single database flag cannot
+suppress just one of several connectors reading the same row.
+
 Usage:
 
 ```python
